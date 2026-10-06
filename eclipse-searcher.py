@@ -4,6 +4,12 @@ from dotenv import load_dotenv
 import discord
 from discord import app_commands
 from discord.ext import commands
+import os, glob
+
+print("CWD :", os.getcwd())
+print("Fichiers :", os.listdir("."))
+print("DB_PATH :", os.getenv("DB_PATH", "index.db"))
+print("Existe ? :", os.path.exists(os.getenv("DB_PATH", "index.db")))
 
 load_dotenv()
 TOKEN    = os.getenv("DISCORD_TOKEN")
