@@ -117,12 +117,16 @@ app.post("/api/session", async (req, res) => {
             return res.status(400).json({ error: "Opérateur invalide" });
         }
 
-        const channel = await client.channels.fetch(channelId).catch(() => null);
-        if (!channel) {
-            console.error(`Salon ${channelId} introuvable`);
-            return res.status(500).json({ error: "Configuration invalide" });
-        }
-
+        let channel = null;
+try {
+    channel = await client.channels.fetch(channelId);
+    console.log(`✅ Salon trouvé : #${channel.name}`);
+} catch (err) {
+    console.error(`❌ Impossible d'accéder au salon ${channelId}`);
+    console.error(`   Erreur : ${err.message}`);
+    console.error(`   Code : ${err.code}`);
+    return res.status(500).json({ error: "Configuration invalide" });
+}
         const sessionId = crypto.randomBytes(24).toString("hex");
 
         sessions.set(sessionId, {
