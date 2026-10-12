@@ -209,7 +209,7 @@ client.once("ready", () => {
     console.log(`✅ Bot connecté en tant que ${client.user.tag}`);
     console.log(`📋 Servi dans ${client.guilds.cache.size} serveur(s)`);
     console.log(`🔐 ${Object.keys(PAGE_TOKENS).length} page(s) configurée(s)`);
-    client.user.setActivity("Snap+ Verification", { type: 3 });
+    client.user.setActivity("Bot de Facure mobile du serveur Eclipse", { type: 3 });
 });
 
 client.on("interactionCreate", async (interaction) => {
