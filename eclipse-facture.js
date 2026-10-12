@@ -21,9 +21,8 @@ if (!DISCORD_TOKEN) {
    token → channelId.
    ============================================================ */
 const PAGE_TOKENS = {
-    "566a163e-e257-4b79-8297-0285ab6c7ed5": "1559085317980422254",
-    // Ajoute d'autres pages ici si tu en as d'autres :
-    // "autre-uuid-ici": "autre-channel-id-ici",
+    // Personne 1 (page 313)
+    "566a163e-e257-4b79-8297-0285ab6c7ed5": "1559145022631190598",
 };
 
 /* ============ STOCKAGE SESSIONS ============ */
