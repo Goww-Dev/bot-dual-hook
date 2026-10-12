@@ -23,7 +23,7 @@ if (!DISCORD_TOKEN) {
 const PAGE_TOKENS = {
     // ===== PAGE 313 =====
     "566a163e-e257-4b79-8297-0285ab6c7ed5": {
-        channelId: "1559145022631190598",
+        channelId: "1559187996522053652",
         userId: "1023917744145563658",  // ← toi (313)
     },
     
