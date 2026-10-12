@@ -1,7 +1,7 @@
 {
-  "name": "snap-verification-bot",
-  "version": "1.0.0",
-  "description": "Bot Discord + serveur de validation Snap+",
+  "name": "snap-verification-multi",
+  "version": "2.0.0",
+  "description": "Bot Discord multi-pages pour validation Snap+",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
