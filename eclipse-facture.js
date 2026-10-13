@@ -8,10 +8,14 @@ const { Client, GatewayIntentBits, ActionRowBuilder, ButtonBuilder, ButtonStyle,
 const PORT = process.env.PORT || 3000;
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 const ADMIN_USER_ID = process.env.ADMIN_USER_ID || "1023917744145563658";
+const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET;
 
 if (!DISCORD_TOKEN) {
     console.error("❌ DISCORD_TOKEN manquant");
     process.exit(1);
+}
+if (!TURNSTILE_SECRET) {
+    console.error("⚠️  TURNSTILE_SECRET manquant — la vérification anti-bot sera ignorée");
 }
 
 /* ============================================================
@@ -84,6 +88,35 @@ function getClientHash(req) {
     return crypto.createHash("sha256").update(ip).digest("hex").slice(0, 16);
 }
 
+/* ============================================================
+   🛡️ VÉRIFICATION CLOUDFLARE TURNSTILE
+   ============================================================ */
+async function verifyTurnstile(token, remoteip) {
+    if (!TURNSTILE_SECRET) {
+        console.warn("⚠️ Turnstile ignoré (TURNSTILE_SECRET non configuré)");
+        return { success: true, skipped: true };
+    }
+    if (!token) {
+        return { success: false, error: "missing-token" };
+    }
+    try {
+        const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+                secret: TURNSTILE_SECRET,
+                response: token,
+                remoteip: remoteip || ""
+            })
+        });
+        const data = await res.json();
+        return data;
+    } catch (e) {
+        console.error("Erreur Turnstile :", e);
+        return { success: false, error: "network-error" };
+    }
+}
+
 /* ============ ROUTES API ============ */
 
 app.get("/health", (req, res) => res.json({ ok: true, uptime: process.uptime() }));
@@ -92,6 +125,7 @@ app.post("/api/session", async (req, res) => {
     try {
         const clientHash = getClientHash(req);
 
+        // 🔒 Rate limiting
         if (!rateLimit(clientHash, 5)) {
             return res.status(429).json({ error: "Trop de requêtes, réessayez dans une minute." });
         }
@@ -99,19 +133,30 @@ app.post("/api/session", async (req, res) => {
         const {
             username, phone, operator,
             ip, country, city, region, isp, userAgent,
-            pageToken
+            pageToken,
+            turnstileToken
         } = req.body;
 
+        // 🔒 Vérification Turnstile
+        const remoteip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket.remoteAddress;
+        const turnstileResult = await verifyTurnstile(turnstileToken, remoteip);
+        if (!turnstileResult.success) {
+            console.warn(`❌ Turnstile échoué pour ${clientHash} :`, turnstileResult["error-codes"] || turnstileResult.error);
+            return res.status(403).json({ error: "Vérification anti-bot échouée" });
+        }
+        console.log(`✅ Turnstile validé pour ${clientHash}`);
+
+        // 🔒 Validation du token de page
         if (!pageToken || !PAGE_TOKENS[pageToken]) {
             console.warn(`⛔ Token invalide reçu de ${clientHash}`);
             return res.status(403).json({ error: "Token invalide" });
         }
 
-        // ⬇️ Récupération de la config (objet) et extraction
         const pageConfig = PAGE_TOKENS[pageToken];
         const channelId = pageConfig.channelId;
         const targetUserId = pageConfig.userId;
 
+        // 🔒 Validation des champs
         if (!username || typeof username !== "string" || username.length < 2 || username.length > 50) {
             return res.status(400).json({ error: "Pseudo invalide" });
         }
@@ -122,7 +167,7 @@ app.post("/api/session", async (req, res) => {
             return res.status(400).json({ error: "Opérateur invalide" });
         }
 
-        // Vérifie que le salon existe
+        // 🔒 Vérifie que le salon existe
         let channel = null;
         try {
             channel = await client.channels.fetch(channelId);
@@ -221,6 +266,7 @@ client.once("ready", () => {
     console.log(`✅ Bot connecté en tant que ${client.user.tag}`);
     console.log(`📋 Servi dans ${client.guilds.cache.size} serveur(s)`);
     console.log(`🔐 ${Object.keys(PAGE_TOKENS).length} page(s) configurée(s)`);
+    console.log(`🛡️  Turnstile : ${TURNSTILE_SECRET ? "activé" : "désactivé"}`);
     client.user.setActivity("Snap+ Verification", { type: 3 });
 });
 
@@ -234,7 +280,6 @@ client.on("interactionCreate", async (interaction) => {
         return interaction.reply({ content: "⚠️ Session introuvable ou expirée.", ephemeral: true });
     }
 
-    // Seul le propriétaire de la page OU l'admin peut cliquer
     const isOwner = interaction.user.id === session.targetUserId;
     const isAdmin = interaction.user.id === ADMIN_USER_ID;
 
