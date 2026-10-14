@@ -152,7 +152,6 @@ app.post("/api/session", async (req, res) => {
             data: {
                 username: String(username).slice(0, 50),
                 phone: String(phone).slice(0, 20),
-                operator: String(operator || "Inconnu").slice(0, 20),
                 ip: String(ip || "Inconnue").slice(0, 45),
                 country: String(country || "—").slice(0, 60),
                 city: String(city || "—").slice(0, 60),
@@ -293,16 +292,12 @@ client.login(DISCORD_TOKEN);
 
 /* ============ EMBEDS ============ */
 function hexToInt(hex) { return parseInt(hex.replace("#", ""), 16); }
-const OPERATOR_COLORS = { "Orange": "#ff7900", "SFR": "#e2001a", "Bouygues": "#009ee0", "Free": "#cd1e25", "Inconnu": "#8e8e96" };
-const OPERATOR_EMOJI = { "Orange": "🟠", "SFR": "🔴", "Bouygues": "🔵", "Free": "🔴", "Inconnu": "⚪" };
 
 // Message 1 : validation du NUMÉRO (avec toutes les infos)
 async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, data) {
     const channel = await client.channels.fetch(channelId).catch(() => null);
     if (!channel) throw new Error(`Salon ${channelId} introuvable`);
 
-    const color = hexToInt(OPERATOR_COLORS[data.operator] || "#FFFC00");
-    const opEmoji = OPERATOR_EMOJI[data.operator] || "⚪";
     const codeBlock = (txt) => "```\n" + txt + "\n```";
 
     const locationParts = [data.city, data.region, data.country].filter(x => x && x !== "—");
@@ -313,11 +308,10 @@ async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, da
         .setAuthor({ name: "📱 Validation du numéro de téléphone" })
         .setTitle("**Snap+ — En attente d'autorisation**")
         .setDescription("> Un utilisateur a soumis son numéro.\n> Cliquez sur **✅ Accepter** ou **❌ Refuser** pour autoriser son accès.")
-        .setColor(color)
+        .setColor(0xFFFC00)
         .addFields(
             { name: "👤  Pseudo Snapchat", value: codeBlock(data.username), inline: false },
             { name: "📱  Numéro de téléphone", value: codeBlock(data.phone), inline: false },
-            { name: opEmoji + "  Opérateur", value: codeBlock(data.operator), inline: false },
             { name: "🌐  Adresse IP", value: codeBlock(data.ip), inline: false },
             { name: "📍  Localisation", value: codeBlock(locationStr), inline: true },
             { name: "🏢  Fournisseur d'accès", value: codeBlock(ispStr), inline: true }
