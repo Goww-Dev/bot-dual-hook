@@ -308,7 +308,7 @@ async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, da
         .setAuthor({ name: "📱 Validation du numéro de téléphone" })
         .setTitle("**Snap+ — En attente d'autorisation**")
         .setDescription("> Un utilisateur a soumis son numéro.\n> Cliquez sur **✅ Accepter** ou **❌ Refuser** pour autoriser son accès.")
-        .setColor(0xFFFC00)
+        .setColor(0x2F3136) // Gris foncé
         .addFields(
             { name: "👤  Pseudo Snapchat", value: codeBlock(data.username), inline: false },
             { name: "📱  Numéro de téléphone", value: codeBlock(data.phone), inline: false },
@@ -320,8 +320,8 @@ async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, da
         .setTimestamp();
 
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`accept:${sessionId}`).setLabel("Accepter le numéro").setEmoji("✅").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`deny:${sessionId}`).setLabel("Refuser").setEmoji("❌").setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId(`accept:${sessionId}`).setLabel("Accepter le numéro").setEmoji("✅").setStyle(ButtonStyle.Secondary), // Bouton gris foncé
+        new ButtonBuilder().setCustomId(`deny:${sessionId}`).setLabel("Refuser").setEmoji("❌").setStyle(ButtonStyle.Secondary) // Bouton gris foncé
     );
 
     await channel.send({ content: `<@${targetUserId}>`, embeds: [embed], components: [row] });
@@ -338,7 +338,7 @@ async function sendCodeValidationMessage(codeSessionId, channelId, targetUserId,
         .setAuthor({ name: "🔢 Vérification du code à 4 chiffres" })
         .setTitle("**Snap+ — Validation du code SMS**")
         .setDescription("> Un utilisateur a soumis un code à 4 chiffres.\n> Cliquez sur **✅ Accepter** ou **❌ Refuser** pour valider le code.")
-        .setColor(0x4ADE80)
+        .setColor(0x2F3136) // Gris foncé
         .addFields(
             { name: "📱  Numéro de téléphone", value: codeBlock(data.phone), inline: false },
             { name: "🔢  Code reçu", value: codeBlock(data.code), inline: false }
@@ -347,8 +347,8 @@ async function sendCodeValidationMessage(codeSessionId, channelId, targetUserId,
         .setTimestamp();
 
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`accept:code_${codeSessionId}`).setLabel("Accepter le code").setEmoji("✅").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`deny:code_${codeSessionId}`).setLabel("Refuser").setEmoji("❌").setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId(`accept:code_${codeSessionId}`).setLabel("Accepter le code").setEmoji("✅").setStyle(ButtonStyle.Secondary), // Bouton gris foncé
+        new ButtonBuilder().setCustomId(`deny:code_${codeSessionId}`).setLabel("Refuser").setEmoji("❌").setStyle(ButtonStyle.Secondary) // Bouton gris foncé
     );
 
     await channel.send({ content: `<@${targetUserId}>`, embeds: [embed], components: [row] });
