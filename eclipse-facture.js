@@ -17,7 +17,7 @@ if (!TURNSTILE_SECRET) console.warn("⚠️  TURNSTILE_SECRET manquant — anti-
 const PAGE_TOKENS = {
     // 313
     "566a163e-e257-4b79-8297-0285ab6c7ed5": {
-        channelId: "1559187996522053652",
+        channelId: "1560668837018337311",
         userId: "1023917744145563658",
     },
     // Nz
